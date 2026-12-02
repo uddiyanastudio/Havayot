@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'custom_dialog.dart';
 import 'data.dart';
 import 'painters.dart';
 import 'platform.dart';
@@ -59,6 +60,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   bool _female = true;
   Set<int> _saved = {}; // today's confirmed selection
   Set<int> _draft = {}; // selection being edited
+  String? _customSaved; // today's confirmed free-text being
+  String? _customDraft; // free-text being while editing
   Set<String> _used = {}; // ISO dates on which the user confirmed their beings
   AppScreen _screen = AppScreen.intro;
   bool _ready = false;
@@ -102,14 +105,17 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     final ids = (p.getStringList('ids') ?? const <String>[])
         .map(int.tryParse)
         .whereType<int>()
-        .where((i) => i >= 0 && i < beings.length)
+        .where(validBeingIds.contains)
         .toSet();
-    if (day == _dayKey(DateTime.now()) && ids.isNotEmpty) {
+    final custom = cleanCustom(p.getString('custom'));
+    if (day == _dayKey(DateTime.now()) && (ids.isNotEmpty || custom != null)) {
       _saved = ids;
+      _customSaved = custom;
       _screen = AppScreen.result;
     } else {
       await p.remove('day');
       await p.remove('ids');
+      await p.remove('custom');
     }
     setState(() => _ready = true);
     _scheduleReset();
@@ -122,9 +128,12 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     if (day != null && day != _dayKey(DateTime.now())) {
       p.remove('day');
       p.remove('ids');
+      p.remove('custom');
       setState(() {
         _saved = {};
         _draft = {};
+        _customSaved = null;
+        _customDraft = null;
         _screen = AppScreen.intro;
       });
     }
@@ -141,39 +150,58 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     });
   }
 
-  List<String> get _words {
-    final ids = _saved.toList()..sort();
-    return [for (final i in ids) beings[i].text(_female)];
-  }
+  bool get _hasSaved => _saved.isNotEmpty || _customSaved != null;
+
+  /// Today's words in grid order, with the free-text being last.
+  List<String> get _words => [
+        for (final b in beings)
+          if (_saved.contains(b.id)) b.text(_female),
+        if (_customSaved != null) _customSaved!,
+      ];
 
   void _setGender(bool female) {
     setState(() => _female = female);
     _prefs?.setBool('female', female);
   }
 
-  void _toggle(int i) {
+  int get _draftCount => _draft.length + (_customDraft != null ? 1 : 0);
+
+  void _toggle(int id) {
     setState(() {
-      if (_draft.contains(i)) {
-        _draft = {..._draft}..remove(i);
-      } else if (_draft.length < maxBeings) {
-        _draft = {..._draft, i};
+      if (_draft.contains(id)) {
+        _draft = {..._draft}..remove(id);
+      } else if (_draftCount < maxBeings) {
+        _draft = {..._draft, id};
       }
     });
   }
 
+  Future<void> _editCustom() async {
+    if (_customDraft == null && _draftCount >= maxBeings) return;
+    final r = await showCustomBeingDialog(context, initial: _customDraft);
+    if (r == null || !mounted) return;
+    setState(() => _customDraft = r.remove ? null : r.text);
+  }
+
   Future<void> _confirm() async {
-    if (_draft.isEmpty) return;
+    if (_draftCount == 0) return;
     final p = _prefs;
     final today = isoOf(dayOf(DateTime.now()));
     final firstTimeToday = !_used.contains(today);
     setState(() {
       _saved = {..._draft};
+      _customSaved = _customDraft;
       if (firstTimeToday) _used = {..._used, today};
       // The streak celebration is shown once per day, right after choosing.
       _screen = firstTimeToday ? AppScreen.streak : AppScreen.result;
     });
     await p?.setString('day', _dayKey(DateTime.now()));
     await p?.setStringList('ids', (_saved.toList()..sort()).map((e) => '$e').toList());
+    if (_customSaved != null) {
+      await p?.setString('custom', _customSaved!);
+    } else {
+      await p?.remove('custom');
+    }
     await p?.setStringList('used', _used.toList()..sort());
   }
 
@@ -232,7 +260,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
 
   void _back() {
     // Only reached from the selection screen.
-    setState(() => _screen = _saved.isNotEmpty ? AppScreen.result : AppScreen.intro);
+    setState(() => _screen = _hasSaved ? AppScreen.result : AppScreen.intro);
   }
 
   @override
@@ -245,6 +273,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           key: const ValueKey('intro'),
           onStart: () => setState(() {
             _draft = {};
+            _customDraft = null;
             _screen = AppScreen.select;
           }),
         );
@@ -253,8 +282,10 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           key: const ValueKey('select'),
           female: _female,
           selected: _draft,
+          custom: _customDraft,
           onGender: _setGender,
           onToggle: _toggle,
+          onCustom: _editCustom,
           onConfirm: _confirm,
         );
       case AppScreen.result:
@@ -264,6 +295,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           busy: _busy,
           onEdit: () => setState(() {
             _draft = {..._saved};
+            _customDraft = _customSaved;
             _screen = AppScreen.select;
           }),
           onWallpaper: _saveWallpaper,
@@ -280,7 +312,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           week: weekUsage(_used, now),
           todayIndex: todayWeekIndex(now),
           onContinue: () => setState(
-              () => _screen = _saved.isNotEmpty ? AppScreen.result : AppScreen.intro),
+              () => _screen = _hasSaved ? AppScreen.result : AppScreen.intro),
         );
     }
     return PopScope(
@@ -288,7 +320,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_screen == AppScreen.streak) {
-          setState(() => _screen = _saved.isNotEmpty ? AppScreen.result : AppScreen.intro);
+          setState(() => _screen = _hasSaved ? AppScreen.result : AppScreen.intro);
         } else {
           _back();
         }

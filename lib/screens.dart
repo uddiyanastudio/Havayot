@@ -182,22 +182,27 @@ class _StepsCard extends StatelessWidget {
 class SelectScreen extends StatelessWidget {
   final bool female;
   final Set<int> selected;
+  final String? custom; // free-text being entered by the user, if any
   final ValueChanged<bool> onGender;
   final ValueChanged<int> onToggle;
+  final VoidCallback onCustom;
   final VoidCallback onConfirm;
 
   const SelectScreen({
     super.key,
     required this.female,
     required this.selected,
+    required this.custom,
     required this.onGender,
     required this.onToggle,
+    required this.onCustom,
     required this.onConfirm,
   });
 
   @override
   Widget build(BuildContext context) {
-    final full = selected.length >= maxBeings;
+    final count = selected.length + (custom != null ? 1 : 0);
+    final full = count >= maxBeings;
     return Scaffold(
       backgroundColor: C.bg,
       body: Column(
@@ -233,15 +238,25 @@ class SelectScreen extends StatelessWidget {
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, i) {
-                          final sel = selected.contains(i);
+                          if (i == beings.length) {
+                            // The free-text "other" chip is always last.
+                            return _BeingChip(
+                              text: custom ?? 'אחר: ____',
+                              selected: custom != null,
+                              dim: full && custom == null,
+                              onTap: onCustom,
+                            );
+                          }
+                          final b = beings[i];
+                          final sel = selected.contains(b.id);
                           return _BeingChip(
-                            text: beings[i].text(female),
+                            text: b.text(female),
                             selected: sel,
                             dim: full && !sel,
-                            onTap: () => onToggle(i),
+                            onTap: () => onToggle(b.id),
                           );
                         },
-                        childCount: beings.length,
+                        childCount: beings.length + 1,
                       ),
                     ),
                   ),
@@ -266,7 +281,7 @@ class SelectScreen extends StatelessWidget {
                         children: [
                           const TextSpan(text: 'נבחרו '),
                           TextSpan(
-                              text: '${selected.length}', style: ts(18, w: 700, color: C.orangeDark)),
+                              text: '$count', style: ts(18, w: 700, color: C.orangeDark)),
                           const TextSpan(text: ' מתוך 5'),
                         ],
                       ),
@@ -275,8 +290,8 @@ class SelectScreen extends StatelessWidget {
                     Expanded(
                       child: PillButton(
                         label: 'אלו ההוויות שלי',
-                        bg: selected.isEmpty ? C.disabled : C.orange,
-                        onTap: selected.isEmpty ? null : onConfirm,
+                        bg: count == 0 ? C.disabled : C.orange,
+                        onTap: count == 0 ? null : onConfirm,
                         height: 62,
                       ),
                     ),

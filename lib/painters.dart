@@ -53,12 +53,22 @@ void _drop(Canvas c, Offset o, double r) {
   c.drawCircle(o.translate(-r * 0.3, -r * 0.35), r * 0.16, Paint()..color = Colors.white);
 }
 
-void _text(Canvas c, String t, TextStyle st, double cx, double cy) {
+void _text(Canvas c, String t, TextStyle st, double cx, double cy, {double? maxWidth}) {
   final tp = TextPainter(
     text: TextSpan(text: t, style: st),
     textDirection: TextDirection.rtl,
     textAlign: TextAlign.center,
   )..layout();
+  // Long free-text beings are shrunk to fit instead of running off the image.
+  if (maxWidth != null && tp.width > maxWidth) {
+    final k = maxWidth / tp.width;
+    c.save();
+    c.translate(cx, cy);
+    c.scale(k, k);
+    tp.paint(c, Offset(-tp.width / 2, -tp.height / 2));
+    c.restore();
+    return;
+  }
   tp.paint(c, Offset(cx - tp.width / 2, cy - tp.height / 2));
 }
 
@@ -204,7 +214,8 @@ void paintBeings(Canvas c, Size s, List<String> words, {required bool card}) {
   );
   final offset = (maxBeingsForLayout - words.length) / 2 * step;
   for (var i = 0; i < words.length; i++) {
-    _text(c, words[i], ts(fontSize, w: 400, color: ink), w / 2, firstY + offset + i * step);
+    _text(c, words[i], ts(fontSize, w: 400, color: ink), w / 2, firstY + offset + i * step,
+        maxWidth: w * 0.8);
   }
 
   if (card) {
