@@ -182,26 +182,28 @@ class _StepsCard extends StatelessWidget {
 class SelectScreen extends StatelessWidget {
   final bool female;
   final Set<int> selected;
-  final String? custom; // free-text being entered by the user, if any
+  final List<String> customs; // free-text beings entered by the user
   final ValueChanged<bool> onGender;
   final ValueChanged<int> onToggle;
-  final VoidCallback onCustom;
+  final VoidCallback onAddCustom;
+  final ValueChanged<int> onEditCustom;
   final VoidCallback onConfirm;
 
   const SelectScreen({
     super.key,
     required this.female,
     required this.selected,
-    required this.custom,
+    required this.customs,
     required this.onGender,
     required this.onToggle,
-    required this.onCustom,
+    required this.onAddCustom,
+    required this.onEditCustom,
     required this.onConfirm,
   });
 
   @override
   Widget build(BuildContext context) {
-    final count = selected.length + (custom != null ? 1 : 0);
+    final count = selected.length + customs.length;
     final full = count >= maxBeings;
     return Scaffold(
       backgroundColor: C.bg,
@@ -238,13 +240,22 @@ class SelectScreen extends StatelessWidget {
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, i) {
-                          if (i == beings.length) {
+                          if (i >= beings.length + customs.length) {
                             // The free-text "other" chip is always last.
                             return _BeingChip(
-                              text: custom ?? 'אחר: ____',
-                              selected: custom != null,
-                              dim: full && custom == null,
-                              onTap: onCustom,
+                              text: 'אחר: ____',
+                              selected: false,
+                              dim: full,
+                              onTap: onAddCustom,
+                            );
+                          }
+                          if (i >= beings.length) {
+                            final j = i - beings.length;
+                            return _BeingChip(
+                              text: customs[j],
+                              selected: true,
+                              dim: false,
+                              onTap: () => onEditCustom(j),
                             );
                           }
                           final b = beings[i];
@@ -256,7 +267,7 @@ class SelectScreen extends StatelessWidget {
                             onTap: () => onToggle(b.id),
                           );
                         },
-                        childCount: beings.length + 1,
+                        childCount: beings.length + customs.length + 1,
                       ),
                     ),
                   ),

@@ -46,13 +46,13 @@ class StreakScreen extends StatelessWidget {
           child: Column(
             children: [
               Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) => SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minHeight: box.maxHeight),
-                      child: IntrinsicHeight(child: _content(next, fraction)),
+                child: CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _content(next, fraction),
                     ),
-                  ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
@@ -149,25 +149,29 @@ class _MilestoneBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const h = 30.0;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final fill = math.max(h, box.maxWidth * fraction);
-        return SizedBox(
-          height: h,
-          width: double.infinity,
-          child: Stack(
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1E8E2),
-                  borderRadius: BorderRadius.circular(h),
-                ),
-              ),
-              PositionedDirectional(
-                start: 0,
-                top: 0,
-                bottom: 0,
-                width: fill,
+    // Never narrower than the knob, so a fresh streak still shows some fill.
+    final factor = math.max(fraction, 0.12).clamp(0.0, 1.0);
+    return SizedBox(
+      height: h,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1E8E2),
+              borderRadius: BorderRadius.circular(h),
+            ),
+          ),
+          PositionedDirectional(
+            start: 0,
+            end: 0,
+            top: 0,
+            bottom: 0,
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FractionallySizedBox(
+                widthFactor: factor,
+                heightFactor: 1,
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(h),
@@ -196,30 +200,30 @@ class _MilestoneBar extends StatelessWidget {
                   ),
                 ),
               ),
-              PositionedDirectional(
-                end: 0,
-                top: 0,
-                bottom: 0,
-                child: Container(
-                  width: h,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: C.orange.withOpacity(0.5),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: Icon(
-                    Icons.star_rounded,
-                    size: 20,
-                    color: C.orange.withOpacity(0.55),
-                  ),
+            ),
+          ),
+          PositionedDirectional(
+            end: 0,
+            top: 0,
+            bottom: 0,
+            child: Container(
+              width: h,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: C.orange.withOpacity(0.5),
+                  width: 1.5,
                 ),
               ),
-            ],
+              child: Icon(
+                Icons.star_rounded,
+                size: 20,
+                color: C.orange.withOpacity(0.55),
+              ),
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

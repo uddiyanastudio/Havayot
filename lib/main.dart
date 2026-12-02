@@ -60,8 +60,8 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   bool _female = true;
   Set<int> _saved = {}; // today's confirmed selection
   Set<int> _draft = {}; // selection being edited
-  String? _customSaved; // today's confirmed free-text being
-  String? _customDraft; // free-text being while editing
+  List<String> _customsSaved = []; // today's confirmed free-text beings
+  List<String> _customsDraft = []; // free-text beings while editing
   Set<String> _used = {}; // ISO dates on which the user confirmed their beings
   AppScreen _screen = AppScreen.intro;
   bool _ready = false;
@@ -107,15 +107,18 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
         .whereType<int>()
         .where(validBeingIds.contains)
         .toSet();
-    final custom = cleanCustom(p.getString('custom'));
-    if (day == _dayKey(DateTime.now()) && (ids.isNotEmpty || custom != null)) {
+    final customs = <String>[
+      for (final s in p.getStringList('customs') ?? const <String>[])
+        if (cleanCustom(s) != null) cleanCustom(s)!,
+    ].take(math.max(0, maxBeings - ids.length)).toList();
+    if (day == _dayKey(DateTime.now()) && (ids.isNotEmpty || customs.isNotEmpty)) {
       _saved = ids;
-      _customSaved = custom;
+      _customsSaved = customs;
       _screen = AppScreen.result;
     } else {
       await p.remove('day');
       await p.remove('ids');
-      await p.remove('custom');
+      await p.remove('customs');
     }
     setState(() => _ready = true);
     _scheduleReset();
@@ -128,12 +131,12 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     if (day != null && day != _dayKey(DateTime.now())) {
       p.remove('day');
       p.remove('ids');
-      p.remove('custom');
+      p.remove('customs');
       setState(() {
         _saved = {};
         _draft = {};
-        _customSaved = null;
-        _customDraft = null;
+        _customsSaved = [];
+        _customsDraft = [];
         _screen = AppScreen.intro;
       });
     }
@@ -150,13 +153,13 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     });
   }
 
-  bool get _hasSaved => _saved.isNotEmpty || _customSaved != null;
+  bool get _hasSaved => _saved.isNotEmpty || _customsSaved.isNotEmpty;
 
   /// Today's words in grid order, with the free-text being last.
   List<String> get _words => [
         for (final b in beings)
           if (_saved.contains(b.id)) b.text(_female),
-        if (_customSaved != null) _customSaved!,
+        ..._customsSaved,
       ];
 
   void _setGender(bool female) {
@@ -164,7 +167,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     _prefs?.setBool('female', female);
   }
 
-  int get _draftCount => _draft.length + (_customDraft != null ? 1 : 0);
+  int get _draftCount => _draft.length + _customsDraft.length;
 
   void _toggle(int id) {
     setState(() {
@@ -176,11 +179,27 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _editCustom() async {
-    if (_customDraft == null && _draftCount >= maxBeings) return;
-    final r = await showCustomBeingDialog(context, initial: _customDraft);
+  /// Adds a free-text being ([index] == null) or edits/removes an existing one.
+  Future<void> _editCustom(int? index) async {
+    if (index == null && _draftCount >= maxBeings) return;
+    final r = await showCustomBeingDialog(
+      context,
+      initial: index == null ? null : _customsDraft[index],
+    );
     if (r == null || !mounted) return;
-    setState(() => _customDraft = r.remove ? null : r.text);
+    setState(() {
+      final list = [..._customsDraft];
+      if (r.remove) {
+        if (index != null) list.removeAt(index);
+      } else if (r.text != null) {
+        if (index != null) {
+          list[index] = r.text!;
+        } else if (!list.contains(r.text)) {
+          list.add(r.text!);
+        }
+      }
+      _customsDraft = list;
+    });
   }
 
   Future<void> _confirm() async {
@@ -190,17 +209,17 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
     final firstTimeToday = !_used.contains(today);
     setState(() {
       _saved = {..._draft};
-      _customSaved = _customDraft;
+      _customsSaved = [..._customsDraft];
       if (firstTimeToday) _used = {..._used, today};
       // The streak celebration is shown once per day, right after choosing.
       _screen = firstTimeToday ? AppScreen.streak : AppScreen.result;
     });
     await p?.setString('day', _dayKey(DateTime.now()));
     await p?.setStringList('ids', (_saved.toList()..sort()).map((e) => '$e').toList());
-    if (_customSaved != null) {
-      await p?.setString('custom', _customSaved!);
+    if (_customsSaved.isNotEmpty) {
+      await p?.setStringList('customs', _customsSaved);
     } else {
-      await p?.remove('custom');
+      await p?.remove('customs');
     }
     await p?.setStringList('used', _used.toList()..sort());
   }
@@ -273,7 +292,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           key: const ValueKey('intro'),
           onStart: () => setState(() {
             _draft = {};
-            _customDraft = null;
+            _customsDraft = [];
             _screen = AppScreen.select;
           }),
         );
@@ -282,10 +301,11 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           key: const ValueKey('select'),
           female: _female,
           selected: _draft,
-          custom: _customDraft,
+          customs: _customsDraft,
           onGender: _setGender,
           onToggle: _toggle,
-          onCustom: _editCustom,
+          onAddCustom: () => _editCustom(null),
+          onEditCustom: _editCustom,
           onConfirm: _confirm,
         );
       case AppScreen.result:
@@ -295,7 +315,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
           busy: _busy,
           onEdit: () => setState(() {
             _draft = {..._saved};
-            _customDraft = _customSaved;
+            _customsDraft = [..._customsSaved];
             _screen = AppScreen.select;
           }),
           onWallpaper: _saveWallpaper,
